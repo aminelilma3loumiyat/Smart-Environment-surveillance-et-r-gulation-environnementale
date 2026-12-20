@@ -1,0 +1,67 @@
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes: ["dbdata:/var/lib/mysql"]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  broker:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    env_file: .env
+    ports: ["127.0.0.1:1883:1883"]
+    command: sh -c 'mosquitto_passwd -b -c /tmp/mosquitto-passwd "$${MQTT_USER}" "$${MQTT_PASSWORD}" && chmod 644 /tmp/mosquitto-passwd && exec mosquitto -c /mosquitto/config/mosquitto.conf'
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+    networks: [iot]
+  nodered:
+    build: ./nodered
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODERED_USER: ${WEB_USER}
+      NODERED_PASSWORD: ${WEB_PASSWORD}
+    ports: ["127.0.0.1:1880:1880"]
+    volumes: ["nodereddata:/data"]
+    depends_on:
+      broker: {condition: service_started}
+      db: {condition: service_healthy}
+    networks: [iot, backend]
+  simulator-amphi:
+    build: ./services
+    command: ["python", "-u", "simulator.py", "--room", "AMPHI"]
+    restart: unless-stopped
+    env_file: .env
+    depends_on: [broker]
+    networks: [iot]
+  simulator-bureau:
+    build: ./services
+    command: ["python", "-u", "simulator.py", "--room", "BUREAU"]
+    restart: unless-stopped
+    env_file: .env
+    depends_on: [broker]
+    networks: [iot]
+  simulator-lab:
+    build: ./services
+    command: ["python", "-u", "simulator.py", "--room", "LAB", "--degrade"]
+    restart: unless-stopped
+    env_file: .env
+    depends_on: [broker]
+    networks: [iot]
+volumes:
+  dbdata:
+  nodereddata:
+networks:
+  iot:
+  backend:
+    internal: true

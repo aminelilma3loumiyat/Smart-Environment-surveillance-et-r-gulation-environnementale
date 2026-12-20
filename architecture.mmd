@@ -1,0 +1,16 @@
+flowchart LR
+  A[Simulateur Amphithéâtre] -->|MQTT JSON télémétrie| M[(Mosquitto authentifié)]
+  B[Simulateur Bureau] -->|MQTT| M
+  C[Simulateur Laboratoire] -->|MQTT| M
+  M -->|mesures| G[Passerelle edge Python: filtre, règles, hystérésis]
+  G -->|mesures et événements| D[(MySQL volume persistant)]
+  G -->|commandes MQTT| M
+  M -->|consignes| A
+  M -->|consignes| B
+  M -->|consignes| C
+  A -->|état rapporté| M
+  B -->|état rapporté| M
+  C -->|état rapporté| M
+  U[Navigateur authentifié] <-->|HTTP| W[Flask: tableau, historique, boutons]
+  W --> D
+  W -->|commande authentifiée| M
