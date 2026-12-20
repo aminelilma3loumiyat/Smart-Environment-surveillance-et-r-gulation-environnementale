@@ -138,6 +138,3 @@ Cette configuration est destinée à un environnement local pédagogique. Elle n
 - `mosquitto/mosquitto.conf` et `mosquitto/acl` : configuration MQTT.
 - `services/simulator.py` : simulateurs des trois salles.
 - `architecture.png` : schéma d’architecture.
-- `Rapport_Technique_Sujet1.pdf` : rapport technique avec les captures fournies.
-
-Quelques fichiers de la première version Flask restent dans `web/` et `services/gateway.py`. Ils ne sont pas utilisés par `docker-compose.yml` : l’application de cette version tourne dans Node-RED.
