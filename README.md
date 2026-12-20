@@ -27,7 +27,7 @@ Aucune installation locale de Python, Node.js, Node-RED ou MySQL n’est nécess
    Copy-Item .env.example .env
    ```
 
-3. Ouvrir `.env` et remplacer les mots de passe de démonstration par des valeurs à vous. Garder les noms des variables tels quels : `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `MQTT_USER`, `MQTT_PASSWORD`, `WEB_USER` et `WEB_PASSWORD`. Ne pas publier ce fichier ni le transmettre avec des mots de passe personnels.
+3. Ouvrir `.env` et remplacer les mots de passe de démonstration par des valeurs à vous. Garder les noms des variables tels quels : `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `MQTT_USER`, `MQTT_PASSWORD`, `WEB_USER` et `WEB_PASSWORD`.
 4. Enregistrer le fichier. Les valeurs `.env` servent au premier provisionnement de MySQL, du broker et de Node-RED.
 
 > **À savoir pour MySQL :** le compte initial est enregistré dans le volume `dbdata`. Changer `MYSQL_USER` ou `MYSQL_PASSWORD` dans `.env` après la première initialisation ne modifie pas le compte déjà présent. Pour garder les données, mettre à jour le compte MySQL en conséquence. Pour une remise à zéro pédagogique, voir la section « Réinitialiser les données ».
