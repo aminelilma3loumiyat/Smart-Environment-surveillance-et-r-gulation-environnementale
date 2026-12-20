@@ -51,8 +51,6 @@ Attendre que `db` soit `healthy` et que les autres services soient `Up`. Puis ou
 - **Tableau de bord :** <http://localhost:1880/ui>
 - **Éditeur Node-RED :** <http://localhost:1880>
 
-Utiliser `WEB_USER` et `WEB_PASSWORD` définis dans `.env` pour se connecter. Le tableau de bord présente les trois salles, les mesures, le graphique CO2, les alertes et les boutons de commande. Dans l’éditeur, le flow principal s’appelle **Smart Environment - Projet**.
-
 Le compose lance Mosquitto, MySQL, Node-RED et les simulateurs Python AMPHI, BUREAU et LAB. Le scénario LAB comprend une dégradation puis une récupération simulées. Les simulateurs envoient une mesure toutes les cinq secondes et rapportent l’état de leur ventilation.
 
 ## 4. Tests et vérifications
