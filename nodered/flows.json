@@ -1,0 +1,450 @@
+[
+  {
+    "id": "tab-main",
+    "type": "tab",
+    "label": "Smart Environment - Projet",
+    "disabled": false,
+    "info": "Chaîne principale du projet: validation, filtrage, seuils, ventilation, stockage et tableau de bord."
+  },
+  {
+    "id": "broker-config-main",
+    "type": "mqtt-broker",
+    "name": "Mosquitto sécurisé",
+    "broker": "broker",
+    "port": "1883",
+    "clientid": "node-red-main",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": ""
+  },
+  {
+    "id": "mysql-config",
+    "type": "MySQLdatabase",
+    "name": "MySQL projet",
+    "host": "db",
+    "port": "3306",
+    "db": "smart_environment",
+    "tz": "",
+    "charset": "UTF8"
+  },
+  {
+    "id": "dashboard-tab",
+    "type": "ui_tab",
+    "name": "Smart Environment",
+    "icon": "dashboard",
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "dashboard-group",
+    "type": "ui_group",
+    "name": "État des salles et commandes",
+    "tab": "dashboard-tab",
+    "order": 1,
+    "disp": true,
+    "width": "12",
+    "collapse": false
+  },
+  {
+    "id": "chart-group",
+    "type": "ui_group",
+    "name": "Historique CO₂ récent",
+    "tab": "dashboard-tab",
+    "order": 2,
+    "disp": true,
+    "width": "12",
+    "collapse": false
+  },
+  {
+    "id": "alerts-group",
+    "type": "ui_group",
+    "name": "Alertes",
+    "tab": "dashboard-tab",
+    "order": 3,
+    "disp": true,
+    "width": "12",
+    "collapse": false
+  },
+  {
+    "id": "boot",
+    "type": "inject",
+    "z": "tab-main",
+    "name": "Créer les tables (au démarrage)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 180,
+    "y": 60,
+    "wires": [
+      [
+        "init-sql"
+      ]
+    ]
+  },
+  {
+    "id": "init-sql",
+    "type": "function",
+    "z": "tab-main",
+    "name": "Préparer la base",
+    "func": "return [[{topic:'CREATE TABLE IF NOT EXISTS measurements (id BIGINT AUTO_INCREMENT PRIMARY KEY, room_id VARCHAR(20), ts VARCHAR(40), temperature FLOAT, humidity FLOAT, co2 INT, level VARCHAR(20), ventilation BOOLEAN, INDEX(room_id,ts))'},{topic:'CREATE TABLE IF NOT EXISTS events (id BIGINT AUTO_INCREMENT PRIMARY KEY, room_id VARCHAR(20), ts VARCHAR(40), kind VARCHAR(30), level VARCHAR(20), message VARCHAR(255))'},{topic:'CREATE TABLE IF NOT EXISTS room_states (room_id VARCHAR(20) PRIMARY KEY, ventilation BOOLEAN, mode VARCHAR(20), online BOOLEAN, reported_at VARCHAR(40))'}]];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 60,
+    "wires": [
+      [
+        "mysql-init"
+      ]
+    ]
+  },
+  {
+    "id": "mysql-init",
+    "type": "mysql",
+    "z": "tab-main",
+    "mydb": "mysql-config",
+    "name": "Initialiser MySQL",
+    "x": 690,
+    "y": 60,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "telemetry-in",
+    "type": "mqtt in",
+    "z": "tab-main",
+    "name": "Mesures des trois salles",
+    "topic": "rooms/+/telemetry",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "broker-config-main",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 180,
+    "y": 180,
+    "wires": [
+      [
+        "process-measurement"
+      ]
+    ]
+  },
+  {
+    "id": "process-measurement",
+    "type": "function",
+    "z": "tab-main",
+    "name": "Valider, filtrer, alerter et réguler",
+    "func": "const p=msg.payload;\nconst parts=msg.topic.split('/'); const room=parts[1]; const allowed=['AMPHI','BUREAU','LAB'];\nif (!allowed.includes(room) || !p || typeof p!=='object' || p.room_id!==room || typeof p.timestamp!=='string' || !Number.isFinite(p.temperature) || !Number.isFinite(p.humidity) || !Number.isFinite(p.co2) || p.temperature < -10 || p.temperature > 60 || p.humidity < 0 || p.humidity > 100 || p.co2 < 250 || p.co2 > 10000) { node.warn('Mesure JSON invalide ignorée'); return null; }\nlet samples=context.get('samples')||{}; samples[room]=samples[room]||[]; samples[room].push(p); if(samples[room].length>3)samples[room].shift(); context.set('samples',samples); if(samples[room].length<3)return null;\nconst avg=k=>samples[room].reduce((a,s)=>a+Number(s[k]),0)/samples[room].length; const m={...p,temperature:avg('temperature'),humidity:avg('humidity'),co2:avg('co2')};\nlet level='normal'; if(m.co2>=1800||m.temperature>=35||m.humidity>=80||m.humidity<=20)level='critique'; else if(m.co2>=1000||m.temperature>=30||m.temperature<=17||m.humidity>=70||m.humidity<=30)level='attention';\nlet levels=context.get('levels')||{}; const changed=levels[room]!==level && level!=='normal'; levels[room]=level; context.set('levels',levels);\nlet modes=flow.get('modes')||{}; let fans=flow.get('fans')||{}; let fan=Boolean(fans[room]); if(modes[room]!=='manual'){if(m.co2>=1000)fan=true;else if(m.co2<=800)fan=false;} fans[room]=fan; flow.set('fans',fans);\nconst db={topic:'INSERT INTO measurements (room_id,ts,temperature,humidity,co2,level,ventilation) VALUES (?,?,?,?,?,?,NULL)',payload:[room,p.timestamp,m.temperature,m.humidity,Math.round(m.co2),level]};\nconst ui={payload:{room_id:room,name:({AMPHI:'Amphithéâtre',BUREAU:'Bureau',LAB:'Laboratoire'})[room],timestamp:p.timestamp,temperature:Number(m.temperature.toFixed(1)),humidity:Number(m.humidity.toFixed(1)),co2:Math.round(m.co2),level,ventilation:fan,mode:modes[room]||'auto'}};\nconst chart={topic:room,payload:Math.round(m.co2)};\nlet alert=null; if(changed){const text=level==='normal'?`${room}: retour au niveau normal`:`${room}: niveau ${level}, CO₂ ${Math.round(m.co2)} ppm`; alert={topic:'rooms/'+room+'/alerts',payload:{room_id:room,timestamp:p.timestamp,level,message:text},alertText:text};}\nconst cmd={topic:'rooms/'+room+'/commands',payload:{mode:modes[room]||'auto',ventilation:fan}};\nreturn [db,ui,chart,alert,cmd];",
+    "outputs": 5,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 490,
+    "y": 180,
+    "wires": [
+      [
+        "mysql-measure"
+      ],
+      [
+        "dashboard-current"
+      ],
+      [
+        "chart-co2"
+      ],
+      [
+        "alert-format"
+      ],
+      [
+        "mqtt-command"
+      ]
+    ]
+  },
+  {
+    "id": "mysql-measure",
+    "type": "mysql",
+    "z": "tab-main",
+    "mydb": "mysql-config",
+    "name": "Enregistrer mesures filtrées",
+    "x": 810,
+    "y": 140,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "dashboard-current",
+    "type": "function",
+    "z": "tab-main",
+    "name": "Actualiser le tableau",
+    "func": "let state=flow.get('rooms')||{}; state[msg.payload.room_id]=msg.payload; flow.set('rooms',state); msg.payload=Object.values(state); return msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 800,
+    "y": 200,
+    "wires": [
+      [
+        "ui-table"
+      ]
+    ]
+  },
+  {
+    "id": "ui-table",
+    "type": "ui_template",
+    "z": "tab-main",
+    "group": "dashboard-group",
+    "name": "Tableau des salles et ventilation",
+    "order": 1,
+    "width": 12,
+    "height": 6,
+    "format": "<div ng-if='msg.payload.length'><table style='width:100%;border-collapse:collapse'><tr><th>Salle</th><th>Température</th><th>Humidité</th><th>CO₂</th><th>Niveau</th><th>État ventilation</th><th>Mode</th><th>Commande</th></tr><tr ng-repeat='r in msg.payload'><td>{{r.name}}</td><td>{{r.temperature}} °C</td><td>{{r.humidity}} %</td><td>{{r.co2}} ppm</td><td><b>{{r.level}}</b></td><td>{{r.ventilation ? 'MARCHE' : 'ARRÊT'}}</td><td>{{r.mode}}</td><td><button ng-click='send({payload:{room_id:r.room_id,mode:&quot;manual&quot;,ventilation:true}})'>ON</button> <button ng-click='send({payload:{room_id:r.room_id,mode:&quot;manual&quot;,ventilation:false}})'>OFF</button> <button ng-click='send({payload:{room_id:r.room_id,mode:&quot;auto&quot;}})'>AUTO</button></td></tr></table></div><div ng-if='!msg.payload.length'>En attente des premières mesures MQTT…</div>",
+    "storeOutMessages": true,
+    "fwdInMessages": true,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 1050,
+    "y": 200,
+    "wires": [
+      [
+        "manual-command"
+      ]
+    ]
+  },
+  {
+    "id": "chart-co2",
+    "type": "ui_chart",
+    "z": "tab-main",
+    "name": "CO₂ filtré par salle",
+    "group": "chart-group",
+    "order": 1,
+    "width": 12,
+    "height": 5,
+    "label": "CO₂ (ppm)",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "Les mesures apparaîtront après le filtrage de trois valeurs",
+    "dot": false,
+    "ymin": "0",
+    "ymax": "2500",
+    "removeOlder": "1",
+    "removeOlderPoints": "",
+    "removeOlderUnit": "3600",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#1f77b4",
+      "#ff7f0e",
+      "#2ca02c"
+    ],
+    "outputs": 1,
+    "x": 800,
+    "y": 260,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "alert-format",
+    "type": "function",
+    "z": "tab-main",
+    "name": "Enregistrer, afficher et publier alerte",
+    "func": "const a=msg.payload; const db={topic:'INSERT INTO events(room_id,ts,kind,level,message) VALUES (?,?,?,?,?)',payload:[a.room_id,a.timestamp,'alerte',a.level,a.message]}; const ui={payload:a}; const mqtt={topic:'rooms/'+a.room_id+'/alerts',payload:a}; return [db,ui,mqtt];",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 800,
+    "y": 340,
+    "wires": [
+      [
+        "mysql-alert"
+      ],
+      [
+        "ui-alert"
+      ],
+      [
+        "mqtt-alert"
+      ]
+    ]
+  },
+  {
+    "id": "mysql-alert",
+    "type": "mysql",
+    "z": "tab-main",
+    "mydb": "mysql-config",
+    "name": "Enregistrer alerte",
+    "x": 1050,
+    "y": 320,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "ui-alert",
+    "type": "ui_text",
+    "z": "tab-main",
+    "group": "alerts-group",
+    "order": 1,
+    "width": 12,
+    "height": 1,
+    "name": "Dernière alerte",
+    "label": "Alerte",
+    "format": "{{msg.payload.message}}",
+    "layout": "row-spread",
+    "x": 1040,
+    "y": 380,
+    "wires": []
+  },
+  {
+    "id": "mqtt-command",
+    "type": "mqtt out",
+    "z": "tab-main",
+    "name": "Publier commande auto",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "broker": "broker-config-main",
+    "x": 800,
+    "y": 440,
+    "wires": []
+  },
+  {
+    "id": "mqtt-alert",
+    "type": "mqtt out",
+    "z": "tab-main",
+    "name": "Publier alerte MQTT",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "broker": "broker-config-main",
+    "x": 1050,
+    "y": 440,
+    "wires": []
+  },
+  {
+    "id": "manual-command",
+    "type": "function",
+    "z": "tab-main",
+    "name": "Préparer commande manuelle",
+    "func": "const p=msg.payload||{}; if(!['AMPHI','BUREAU','LAB'].includes(p.room_id)||!['auto','manual'].includes(p.mode))return null; let modes=flow.get('modes')||{}; modes[p.room_id]=p.mode==='auto'?'auto':'manual'; flow.set('modes',modes); if(p.mode==='auto'){let fans=flow.get('fans')||{}; fans[p.room_id]=false; flow.set('fans',fans);} else {let fans=flow.get('fans')||{}; fans[p.room_id]=Boolean(p.ventilation); flow.set('fans',fans);} msg.topic='rooms/'+p.room_id+'/commands'; msg.payload={mode:modes[p.room_id],ventilation:(flow.get('fans')||{})[p.room_id]||false}; return msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1280,
+    "y": 200,
+    "wires": [
+      [
+        "mqtt-manual"
+      ]
+    ]
+  },
+  {
+    "id": "mqtt-manual",
+    "type": "mqtt out",
+    "z": "tab-main",
+    "name": "Publier commande opérateur",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "broker": "broker-config-main",
+    "x": 1510,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "state-in",
+    "type": "mqtt in",
+    "z": "tab-main",
+    "name": "Retours actionneurs",
+    "topic": "rooms/+/state",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "broker-config-main",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 520,
+    "wires": [
+      [
+        "state-process"
+      ]
+    ]
+  },
+  {
+    "id": "state-process",
+    "type": "function",
+    "z": "tab-main",
+    "name": "Persister état rapporté réel",
+    "func": "const p=msg.payload; const room=msg.topic.split('/')[1]; if(!p||p.room_id!==room||!['AMPHI','BUREAU','LAB'].includes(room))return null; const at=p.reported_at||new Date().toISOString(); const db1={topic:'REPLACE INTO room_states(room_id,ventilation,mode,online,reported_at) VALUES (?,?,?,?,?)',payload:[room,Boolean(p.ventilation),p.mode||'auto',p.online===false?0:1,at]}; const db2={topic:'UPDATE measurements SET ventilation=? WHERE id=(SELECT id FROM (SELECT id FROM measurements WHERE room_id=? ORDER BY id DESC LIMIT 1) latest)',payload:[Boolean(p.ventilation),room]}; let rooms=flow.get('rooms')||{}; if(rooms[room]){rooms[room].ventilation=Boolean(p.ventilation);rooms[room].mode=p.mode||'auto';rooms[room].online=p.online!==false;flow.set('rooms',rooms);} return [[db1,db2],{payload:Object.values(rooms)}];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 500,
+    "y": 520,
+    "wires": [
+      [
+        "mysql-state"
+      ],
+      [
+        "ui-table"
+      ]
+    ]
+  },
+  {
+    "id": "mysql-state",
+    "type": "mysql",
+    "z": "tab-main",
+    "mydb": "mysql-config",
+    "name": "Enregistrer état réel ventilateur",
+    "x": 810,
+    "y": 520,
+    "wires": [
+      []
+    ]
+  }
+]

@@ -1,0 +1,5 @@
+user smart
+topic readwrite rooms/+/telemetry
+topic readwrite rooms/+/state
+topic readwrite rooms/+/alerts
+topic readwrite rooms/+/commands
